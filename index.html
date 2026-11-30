@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#A84A70" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Sistem Kelulusan Digital</title>
+  <title>Sistem Kelulusan Kelas 6</title>
 
   <!-- PWA Manifest Embedded via Data URI (Single-File PWA) -->
   <link rel="manifest" href='data:application/manifest+json,{"name":"Sistem Kelulusan Digital","short_name":"Kelulusan 6","start_url":".","display":"standalone","background_color":"#FFF5F8","theme_color":"#A84A70","icons":[{"src":"data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 192 192%27%3E%3Crect width=%27192%27 height=%27192%27 rx=%2742%27 fill=%27%23A84A70%27/%3E%3Cpath d=%27M96 48L36 78l60 30 60-30-60-30zm-36 46v30c0 12 16 22 36 22s36-10 36-22V94l-36 18-36-18z%27 fill=%27white%27/%3E%3C/svg%3E","sizes":"192x192","type":"image/svg+xml"}]}' />
@@ -53,6 +53,9 @@
 
   <!-- Lucide Icons CDN -->
   <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- SheetJS CDN (Untuk Download Template & Import Excel/CSV Data Siswa) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
 
   <style>
     /* ==========================================================
@@ -140,7 +143,7 @@
     <!-- Toast Container -->
     <div id="toast-container" class="fixed top-4 right-4 z-[1000010] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
 
-    <!-- Custom Modal Container (Form & Konfirmasi Hapus) -->
+    <!-- Custom Modal Container (Form, Import & Konfirmasi Hapus) -->
     <div id="modal-backdrop" class="hidden fixed inset-0 z-[1000005] bg-slate-900/35 backdrop-blur-sm items-center justify-center p-4">
       <div id="modal-content" class="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scroll p-6 animate-fade-up border border-pink-100"></div>
     </div>
@@ -149,7 +152,7 @@
     <div id="app-container" class="w-full h-full flex flex-col overflow-hidden"></div>
   </div>
 
-  <!-- Aplikasi Utama (ES Module + Firebase Modular SDK v10 CDN) -->
+  <!-- Aplikasi Utama (ES Module + Firebase Modular SDK v10) -->
   <script type="module">
     // =========================================================================
     // KONFIGURASI APLIKASI (SAKLAR PREVIEW vs PRODUKSI)
@@ -158,7 +161,7 @@
 
     // PASTE FIREBASE CONFIG ANDA DI SINI
     const firebaseConfig = {
-      apiKey: "AIzaSyDuzqWEoxTt3QeAJBUZcU1O1140qFPD4rg",
+     apiKey: "AIzaSyDuzqWEoxTt3QeAJBUZcU1O1140qFPD4rg",
   authDomain: "kelulusan-7c5b6.firebaseapp.com",
   projectId: "kelulusan-7c5b6",
   storageBucket: "kelulusan-7c5b6.firebasestorage.app",
@@ -166,7 +169,6 @@
   appId: "1:159788065161:web:98b0bdff98ff29a97e0158"
     };
 
-    // Import Firebase Modular SDK (hanya digunakan saat IS_PREVIEW === false)
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
     import {
       getAuth,
@@ -180,8 +182,8 @@
       doc,
       getDoc,
       getDocs,
-      setDoc,
       addDoc,
+      setDoc,
       updateDoc,
       deleteDoc,
       query,
@@ -190,11 +192,12 @@
     } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
     // Inisialisasi Firebase HANYA saat IS_PREVIEW === false
+    let app = null;
     let auth = null;
     let db = null;
     if (!IS_PREVIEW) {
       try {
-        const app = initializeApp(firebaseConfig);
+        app = initializeApp(firebaseConfig);
         auth = getAuth(app);
         db = getFirestore(app);
       } catch (err) {
@@ -221,16 +224,17 @@
           const swUrl = URL.createObjectURL(blob);
           navigator.serviceWorker.register(swUrl).catch(() => {});
         } catch (err) {
-          // Abaikan jika browser membatasi Blob SW di lingkungan tertentu
+          // Abaikan jika browser membatasi Blob SW di lingkungan preview tertentu
         }
       }
     })();
 
     // =========================================================================
-    // DATA DUMMY MINIMALIS (HANYA AKTIF SAAT IS_PREVIEW === true)
+    // STATE LOKAL & DATA DUMMY MINIMALIS (HANYA AKTIF SAAT IS_PREVIEW === true)
     // =========================================================================
     const mockDB = IS_PREVIEW ? {
       pengaturan_sekolah: {
+        id: 'default',
         nama_sekolah: 'SD Negeri Harapan Bangsa 01',
         tahun_ajaran: '2025/2026',
         tanggal_pengumuman: new Date(Date.now() - 3600000).toISOString(),
@@ -238,7 +242,7 @@
       },
       siswa: [
         {
-          id: 'siswa-demo-1',
+          id: 'siswa-1',
           nisn: '0012345678',
           nama_lengkap: 'Aisyah Putri Ramadhani',
           kelas: '6A',
@@ -247,7 +251,7 @@
           catatan_wali: 'Selamat atas kelulusannya! Pertahankan semangat belajar dan akhlak mulia di jenjang SMP.',
         },
         {
-          id: 'siswa-demo-2',
+          id: 'siswa-2',
           nisn: '0012345679',
           nama_lengkap: 'Muhammad Rizky Pratama',
           kelas: '6B',
@@ -257,49 +261,53 @@
         }
       ],
       nilai_mapel: [
-        { id: 'm1', siswa_id: 'siswa-demo-1', mata_pelajaran: 'Matematika', nilai: 92, predikat: 'A (Sangat Baik)', urutan: 1 },
-        { id: 'm2', siswa_id: 'siswa-demo-1', mata_pelajaran: 'Bahasa Indonesia', nilai: 89, predikat: 'B (Baik)', urutan: 2 },
+        { id: 'm1', siswa_id: 'siswa-1', mata_pelajaran: 'Matematika', nilai: 92, predikat: 'A (Sangat Baik)', ranking: 1, urutan: 1 },
+        { id: 'm2', siswa_id: 'siswa-1', mata_pelajaran: 'Bahasa Indonesia', nilai: 89, predikat: 'B (Baik)', ranking: 1, urutan: 2 },
+        { id: 'm3', siswa_id: 'siswa-2', mata_pelajaran: 'Matematika', nilai: 88, predikat: 'B (Baik)', ranking: 2, urutan: 1 },
+        { id: 'm4', siswa_id: 'siswa-2', mata_pelajaran: 'Bahasa Indonesia', nilai: 86, predikat: 'B (Baik)', ranking: 2, urutan: 2 },
       ],
       nilai_tka: [
-        { id: 't1', siswa_id: 'siswa-demo-1', bidang_tka: 'Literasi Membaca', nilai: 94, predikat: 'Mahir', urutan: 1 },
-        { id: 't2', siswa_id: 'siswa-demo-1', bidang_tka: 'Numerasi & Penalaran', nilai: 90, predikat: 'Mahir', urutan: 2 },
+        { id: 't1', siswa_id: 'siswa-1', bidang_tka: 'Literasi Membaca', nilai: 94, predikat: 'Mahir', ranking: 2, urutan: 1 },
+        { id: 't2', siswa_id: 'siswa-1', bidang_tka: 'Numerasi & Penalaran', nilai: 90, predikat: 'Mahir', ranking: 2, urutan: 2 },
+        { id: 't3', siswa_id: 'siswa-2', bidang_tka: 'Literasi Membaca', nilai: 96, predikat: 'Mahir', ranking: 1, urutan: 1 },
+        { id: 't4', siswa_id: 'siswa-2', bidang_tka: 'Numerasi & Penalaran', nilai: 92, predikat: 'Mahir', ranking: 1, urutan: 2 },
       ]
     } : null;
 
-    // State Global Aplikasi (In-Memory, Zero LocalStorage/SessionStorage)
+    // State Global Aplikasi
     const state = {
       role: null, // 'admin' | 'siswa' | null
       currentUser: null, // object siswa atau object user admin
       activeTab: 'beranda', // Siswa: beranda, mapel, tka | Admin: dashboard, siswa, nilai, pengaturan
       loginTab: 'siswa', // 'siswa' | 'admin'
       loading: false,
-      initializing: true,
       pengaturan: null,
       siswaList: [],
       nilaiMapel: [],
       nilaiTka: [],
+      allNilaiMapel: [],
+      allNilaiTka: [],
       selectedSiswaId: '',
       searchSiswa: '',
       countdownInterval: null,
     };
 
     // =========================================================================
-    // UTILITAS UI: TOAST, MODAL, ERROR TRANSLATOR, FORMATTER & PREDIKAT
+    // UTILITAS UI: TOAST, MODAL, FORMATTER, RANKING & TEMPLATE/CSV
     // =========================================================================
     function translateFirebaseError(err) {
       const code = err?.code || '';
-      const msg = err?.message || 'Terjadi kesalahan tidak terduga.';
       const map = {
-        'auth/invalid-credential': 'Email atau password admin salah.',
-        'auth/user-not-found': 'Akun admin tidak ditemukan.',
-        'auth/wrong-password': 'Password admin salah.',
+        'auth/invalid-credential': 'Email atau password Admin salah.',
+        'auth/user-not-found': 'Akun Admin tidak ditemukan.',
+        'auth/wrong-password': 'Password Admin salah.',
         'auth/invalid-email': 'Format email tidak valid.',
         'auth/too-many-requests': 'Terlalu banyak percobaan login. Silakan coba beberapa saat lagi.',
         'auth/network-request-failed': 'Koneksi internet bermasalah. Periksa jaringan Anda.',
-        'permission-denied': 'Akses ditolak oleh aturan keamanan Firestore.',
-        'unavailable': 'Layanan Firebase sedang tidak dapat dijangkau. Periksa koneksi Anda.',
+        'permission-denied': 'Akses ditolak oleh Firestore Security Rules. Pastikan aturan keamanan sudah dipasang.',
+        'unavailable': 'Layanan Firebase sedang tidak terjangkau. Periksa koneksi internet Anda.',
       };
-      return map[code] || msg;
+      return map[code] || err?.message || 'Terjadi kesalahan yang tidak diketahui.';
     }
 
     function showToast(message, type = 'success') {
@@ -361,10 +369,10 @@
         </div>
       `);
       document.getElementById('btn-cancel-confirm').onclick = closeModal;
-      const btnOk = document.getElementById('btn-ok-confirm');
-      btnOk.onclick = async () => {
-        btnOk.disabled = true;
-        btnOk.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Menghapus...';
+      document.getElementById('btn-ok-confirm').onclick = async () => {
+        const btn = document.getElementById('btn-ok-confirm');
+        btn.disabled = true;
+        btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Menghapus...';
         if (window.lucide) lucide.createIcons();
         await onConfirm();
         closeModal();
@@ -404,13 +412,13 @@
       if (p.includes('tidak lulus')) {
         return 'bg-rose-50 text-rose-700 border-rose-200';
       }
-      if (p.includes('a (') || p.includes('sangat') || p.includes('mahir') || p.includes('lulus')) {
+      if (p.startsWith('a') || p.includes('sangat') || p.includes('mahir') || p.includes('lulus')) {
         return 'bg-emerald-50 text-emerald-700 border-emerald-200';
       }
-      if (p.includes('b (') || p.includes('baik') || p.includes('cakap')) {
+      if (p.startsWith('b') || p.includes('baik') || p.includes('cakap')) {
         return 'bg-sky-50 text-sky-700 border-sky-200';
       }
-      if (p.includes('c (') || p.includes('cukup') || p.includes('layak')) {
+      if (p.startsWith('c') || p.includes('cukup') || p.includes('layak')) {
         return 'bg-amber-50 text-amber-700 border-amber-200';
       }
       return 'bg-rose-50 text-rose-700 border-rose-200';
@@ -422,37 +430,318 @@
       return (sum / list.length).toFixed(1);
     }
 
+    // Hitung Ranking siswa berdasarkan rata-rata nilai (Mapel / TKA) dibanding seluruh siswa yang memiliki nilai
+    function getRankingInfo(allNilaiList, siswaId) {
+      if (!allNilaiList || allNilaiList.length === 0 || !siswaId) return null;
+      const grouped = {};
+      for (const item of allNilaiList) {
+        if (!item.siswa_id) continue;
+        const val = parseFloat(item.nilai);
+        if (isNaN(val)) continue;
+        if (!grouped[item.siswa_id]) grouped[item.siswa_id] = { sum: 0, count: 0 };
+        grouped[item.siswa_id].sum += val;
+        grouped[item.siswa_id].count += 1;
+      }
+      if (!grouped[siswaId]) return null;
+
+      const averages = Object.entries(grouped).map(([id, g]) => ({
+        id,
+        avg: Number((g.sum / g.count).toFixed(4)),
+      }));
+      averages.sort((a, b) => b.avg - a.avg);
+
+      let rank = 1;
+      for (let i = 0; i < averages.length; i++) {
+        if (i > 0 && averages[i].avg < averages[i - 1].avg) {
+          rank = i + 1;
+        }
+        if (averages[i].id === siswaId) {
+          return { rank, total: averages.length };
+        }
+      }
+      return null;
+    }
+
+    // Hitung Ranking otomatis per Mata Pelajaran / Bidang TKA berdasarkan perbandingan hasil nilai antar siswa
+    function getAutoItemRanking(type, namaField, nilaiInput, excludeId = null) {
+      const targetNilai = parseFloat(nilaiInput);
+      const normName = (namaField || '').trim().toLowerCase();
+      if (isNaN(targetNilai) || !normName) return null;
+
+      const isMapel = type === 'mapel';
+      const sourceList = isMapel ? state.allNilaiMapel : state.allNilaiTka;
+      const keyName = isMapel ? 'mata_pelajaran' : 'bidang_tka';
+
+      const scores = [];
+      for (const item of sourceList || []) {
+        if (excludeId && item.id === excludeId) continue;
+        if ((item[keyName] || '').trim().toLowerCase() === normName) {
+          const v = parseFloat(item.nilai);
+          if (!isNaN(v)) scores.push(v);
+        }
+      }
+      scores.push(targetNilai);
+      scores.sort((a, b) => b - a);
+
+      // Standard competition ranking (nilai sama mendapat peringkat sama)
+      return scores.indexOf(targetNilai) + 1;
+    }
+
+    // Sinkronisasi ulang ranking otomatis untuk seluruh siswa pada Mata Pelajaran / Bidang TKA yang sama
+    async function syncItemRankings(type, namaFields) {
+      const isMapel = type === 'mapel';
+      const colName = isMapel ? 'nilai_mapel' : 'nilai_tka';
+      const keyName = isMapel ? 'mata_pelajaran' : 'bidang_tka';
+      const uniqueNames = [...new Set(
+        (Array.isArray(namaFields) ? namaFields : [namaFields])
+          .map(n => (n || '').trim().toLowerCase())
+          .filter(Boolean)
+      )];
+      if (uniqueNames.length === 0) return;
+
+      await fetchAllNilaiStats();
+      const allItems = isMapel ? state.allNilaiMapel : state.allNilaiTka;
+      const updates = [];
+
+      for (const normName of uniqueNames) {
+        const group = allItems
+          .filter(item => (item[keyName] || '').trim().toLowerCase() === normName && !isNaN(parseFloat(item.nilai)))
+          .sort((a, b) => parseFloat(b.nilai) - parseFloat(a.nilai));
+
+        let currentRank = 1;
+        for (let i = 0; i < group.length; i++) {
+          if (i > 0 && parseFloat(group[i].nilai) < parseFloat(group[i - 1].nilai)) {
+            currentRank = i + 1;
+          }
+          if (group[i].ranking !== currentRank) {
+            updates.push({ id: group[i].id, ranking: currentRank });
+          }
+        }
+      }
+
+      if (updates.length === 0) return;
+
+      if (IS_PREVIEW) {
+        const targetArr = isMapel ? mockDB.nilai_mapel : mockDB.nilai_tka;
+        updates.forEach(u => {
+          const found = targetArr.find(x => x.id === u.id);
+          if (found) found.ranking = u.ranking;
+        });
+      } else {
+        const chunkSize = 400;
+        for (let i = 0; i < updates.length; i += chunkSize) {
+          const batch = writeBatch(db);
+          updates.slice(i, i + chunkSize).forEach(u => {
+            batch.update(doc(db, colName, u.id), { ranking: u.ranking });
+          });
+          await batch.commit();
+        }
+      }
+    }
+
     function generateTempId() {
       return 'id-' + Math.random().toString(36).substring(2, 11);
     }
 
-    // =========================================================================
-    // LAYER DATA (ABSTRAKSI STRICT DUAL-MODE: PREVIEW vs FIREBASE FIRESTORE)
-    // =========================================================================
-    const DEFAULT_PENGATURAN = {
-      nama_sekolah: 'Sekolah Dasar Kelas 6',
-      tahun_ajaran: '2025/2026',
-      tanggal_pengumuman: new Date().toISOString(),
-      pengumuman_dibuka: true,
-    };
+    // Download Template Data Siswa (.xlsx dengan fallback .csv)
+    function downloadTemplateSiswa() {
+      const headers = ['nisn', 'nama_lengkap', 'kelas', 'tempat_tanggal_lahir', 'status_kelulusan', 'catatan_wali'];
+      const sampleRow = [
+        '0012345680',
+        'Budi Santoso',
+        '6A',
+        'Surabaya, 10 Januari 2014',
+        'LULUS',
+        'Selamat atas kelulusannya! Tetap semangat belajar.'
+      ];
 
+      try {
+        if (window.XLSX) {
+          const ws = window.XLSX.utils.aoa_to_sheet([headers, sampleRow]);
+          ws['!cols'] = [
+            { wch: 16 },
+            { wch: 28 },
+            { wch: 10 },
+            { wch: 26 },
+            { wch: 18 },
+            { wch: 45 },
+          ];
+          const wb = window.XLSX.utils.book_new();
+          window.XLSX.utils.book_append_sheet(wb, ws, 'Data_Siswa');
+          window.XLSX.writeFile(wb, 'Template_Data_Siswa_Kelas_6.xlsx');
+          showToast('Template Excel berhasil diunduh');
+          return;
+        }
+      } catch (err) {
+        console.error('Gagal membuat template XLSX, beralih ke CSV:', err);
+      }
+
+      // Fallback CSV jika SheetJS tidak tersedia
+      const csvRows = [
+        headers.join(','),
+        sampleRow.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')
+      ].join('\n');
+      const blob = new Blob([csvRows], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Template_Data_Siswa_Kelas_6.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Template CSV berhasil diunduh');
+    }
+
+    // Download Template Rincian Nilai Mata Pelajaran (.xlsx dengan fallback .csv)
+    function downloadTemplateMapel() {
+      const selectedSiswa = state.siswaList.find(s => s.id === state.selectedSiswaId);
+      const sampleNisn = selectedSiswa?.nisn || '0012345678';
+      const headers = ['nisn', 'mata_pelajaran', 'nilai', 'predikat', 'ranking'];
+      const sampleRows = [
+        [sampleNisn, 'Matematika', 92, 'A (Sangat Baik)', 1],
+        [sampleNisn, 'Bahasa Indonesia', 89, 'B (Baik)', 2],
+      ];
+
+      try {
+        if (window.XLSX) {
+          const ws = window.XLSX.utils.aoa_to_sheet([headers, ...sampleRows]);
+          ws['!cols'] = [
+            { wch: 16 },
+            { wch: 28 },
+            { wch: 10 },
+            { wch: 22 },
+            { wch: 12 },
+          ];
+          const wb = window.XLSX.utils.book_new();
+          window.XLSX.utils.book_append_sheet(wb, ws, 'Nilai_Mapel');
+          window.XLSX.writeFile(wb, 'Template_Nilai_Mapel_Kelas_6.xlsx');
+          showToast('Template Nilai Mapel (Excel) berhasil diunduh');
+          return;
+        }
+      } catch (err) {
+        console.error('Gagal membuat template Mapel XLSX, beralih ke CSV:', err);
+      }
+
+      const csvRows = [
+        headers.join(','),
+        ...sampleRows.map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))
+      ].join('\n');
+      const blob = new Blob([csvRows], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Template_Nilai_Mapel_Kelas_6.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Template Nilai Mapel (CSV) berhasil diunduh');
+    }
+
+    // Download Template Rincian Nilai Hasil TKA (.xlsx dengan fallback .csv)
+    function downloadTemplateTka() {
+      const selectedSiswa = state.siswaList.find(s => s.id === state.selectedSiswaId);
+      const sampleNisn = selectedSiswa?.nisn || '0012345678';
+      const headers = ['nisn', 'bidang_tka', 'nilai', 'predikat', 'ranking'];
+      const sampleRows = [
+        [sampleNisn, 'Literasi Membaca', 94, 'Mahir', 1],
+        [sampleNisn, 'Numerasi & Penalaran', 90, 'Mahir', 2],
+      ];
+
+      try {
+        if (window.XLSX) {
+          const ws = window.XLSX.utils.aoa_to_sheet([headers, ...sampleRows]);
+          ws['!cols'] = [
+            { wch: 16 },
+            { wch: 28 },
+            { wch: 10 },
+            { wch: 22 },
+            { wch: 12 },
+          ];
+          const wb = window.XLSX.utils.book_new();
+          window.XLSX.utils.book_append_sheet(wb, ws, 'Nilai_TKA');
+          window.XLSX.writeFile(wb, 'Template_Nilai_TKA_Kelas_6.xlsx');
+          showToast('Template Nilai TKA (Excel) berhasil diunduh');
+          return;
+        }
+      } catch (err) {
+        console.error('Gagal membuat template TKA XLSX, beralih ke CSV:', err);
+      }
+
+      const csvRows = [
+        headers.join(','),
+        ...sampleRows.map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))
+      ].join('\n');
+      const blob = new Blob([csvRows], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Template_Nilai_TKA_Kelas_6.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Template Nilai TKA (CSV) berhasil diunduh');
+    }
+
+    // Parser sederhana untuk fallback file CSV
+    function parseCsvText(text) {
+      const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
+      if (lines.length < 2) return [];
+      const splitLine = (line) => {
+        const res = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"' && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = !inQuotes;
+          } else if ((ch === ',' || ch === ';') && !inQuotes) {
+            res.push(cur.trim());
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        res.push(cur.trim());
+        return res;
+      };
+      const headers = splitLine(lines[0]).map(h => h.toLowerCase().replace(/\s+/g, '_'));
+      return lines.slice(1).map(line => {
+        const cols = splitLine(line);
+        const obj = {};
+        headers.forEach((h, idx) => { obj[h] = cols[idx] ?? ''; });
+        return obj;
+      });
+    }
+
+    // =========================================================================
+    // LAYER DATA (ABSTRAKSI PREVIEW vs FIREBASE FIRESTORE PRODUKSI)
+    // =========================================================================
     async function fetchPengaturan() {
       if (IS_PREVIEW) {
         state.pengaturan = { ...mockDB.pengaturan_sekolah };
         return state.pengaturan;
       }
-      if (!db) {
-        state.pengaturan = { ...DEFAULT_PENGATURAN };
-        return state.pengaturan;
-      }
       try {
         const snap = await getDoc(doc(db, 'pengaturan_sekolah', 'default'));
-        state.pengaturan = snap.exists() ? snap.data() : { ...DEFAULT_PENGATURAN };
+        state.pengaturan = snap.exists()
+          ? { id: snap.id, ...snap.data() }
+          : {
+              id: 'default',
+              nama_sekolah: 'Sistem Kelulusan Kelas 6',
+              tahun_ajaran: '2025/2026',
+              tanggal_pengumuman: new Date().toISOString(),
+              pengumuman_dibuka: true,
+            };
         return state.pengaturan;
       } catch (err) {
         showToast('Gagal memuat pengaturan sekolah: ' + translateFirebaseError(err), 'error');
-        state.pengaturan = { ...DEFAULT_PENGATURAN };
-        return state.pengaturan;
+        return null;
       }
     }
 
@@ -464,9 +753,9 @@
         return true;
       }
       try {
-        const merged = { ...(state.pengaturan || DEFAULT_PENGATURAN), ...payload };
-        await setDoc(doc(db, 'pengaturan_sekolah', 'default'), merged, { merge: true });
-        state.pengaturan = merged;
+        const docRef = doc(db, 'pengaturan_sekolah', 'default');
+        await setDoc(docRef, { ...state.pengaturan, ...payload, id: 'default' }, { merge: true });
+        state.pengaturan = { ...state.pengaturan, ...payload, id: 'default' };
         showToast('Pengaturan sekolah berhasil diperbarui');
         return true;
       } catch (err) {
@@ -478,15 +767,15 @@
     async function fetchAllSiswa() {
       if (IS_PREVIEW) {
         state.siswaList = [...mockDB.siswa].sort((a, b) =>
-          (a.nama_lengkap || '').localeCompare(b.nama_lengkap || '')
+          (a.nama_lengkap || '').localeCompare(b.nama_lengkap || '', 'id')
         );
         return state.siswaList;
       }
       try {
         const snap = await getDocs(collection(db, 'siswa'));
-        const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        list.sort((a, b) => (a.nama_lengkap || '').localeCompare(b.nama_lengkap || ''));
-        state.siswaList = list;
+        state.siswaList = snap.docs
+          .map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (a.nama_lengkap || '').localeCompare(b.nama_lengkap || '', 'id'));
         return state.siswaList;
       } catch (err) {
         showToast('Gagal mengambil data siswa: ' + translateFirebaseError(err), 'error');
@@ -510,7 +799,6 @@
         return;
       }
       try {
-        // Query sederhana tanpa orderBy gabungan agar tidak memerlukan Composite Index Firestore
         const qMapel = query(collection(db, 'nilai_mapel'), where('siswa_id', '==', siswaId));
         const qTka = query(collection(db, 'nilai_tka'), where('siswa_id', '==', siswaId));
         const [snapMapel, snapTka] = await Promise.all([getDocs(qMapel), getDocs(qTka)]);
@@ -528,32 +816,27 @@
 
     async function fetchAllNilaiStats() {
       if (IS_PREVIEW) {
-        return { mapel: mockDB.nilai_mapel, tka: mockDB.nilai_tka };
+        state.allNilaiMapel = [...mockDB.nilai_mapel];
+        state.allNilaiTka = [...mockDB.nilai_tka];
+        return { mapel: state.allNilaiMapel, tka: state.allNilaiTka };
       }
       try {
         const [snapMapel, snapTka] = await Promise.all([
           getDocs(collection(db, 'nilai_mapel')),
           getDocs(collection(db, 'nilai_tka')),
         ]);
+        state.allNilaiMapel = snapMapel.docs.map(d => ({ id: d.id, ...d.data() }));
+        state.allNilaiTka = snapTka.docs.map(d => ({ id: d.id, ...d.data() }));
         return {
-          mapel: snapMapel.docs.map(d => d.data()),
-          tka: snapTka.docs.map(d => d.data()),
+          mapel: state.allNilaiMapel,
+          tka: state.allNilaiTka,
         };
       } catch (err) {
         return { mapel: [], tka: [] };
       }
     }
 
-    async function isNisnDuplicate(nisn, excludeId = null) {
-      const clean = nisn.trim();
-      if (IS_PREVIEW) {
-        return mockDB.siswa.some(s => s.nisn === clean && s.id !== excludeId);
-      }
-      const q = query(collection(db, 'siswa'), where('nisn', '==', clean));
-      const snap = await getDocs(q);
-      return snap.docs.some(d => d.id !== excludeId);
-    }
-
+    // Cascade Delete Atomik (Hapus Siswa + Seluruh Nilai Mapel & TKA miliknya)
     async function deleteSiswaCascade(siswaId) {
       if (IS_PREVIEW) {
         mockDB.siswa = mockDB.siswa.filter(s => s.id !== siswaId);
@@ -561,15 +844,16 @@
         mockDB.nilai_tka = mockDB.nilai_tka.filter(t => t.siswa_id !== siswaId);
         return;
       }
-      // Hapus siswa beserta seluruh nilai_mapel & nilai_tka terkait secara atomik dengan writeBatch
-      const qMapel = query(collection(db, 'nilai_mapel'), where('siswa_id', '==', siswaId));
-      const qTka = query(collection(db, 'nilai_tka'), where('siswa_id', '==', siswaId));
-      const [snapMapel, snapTka] = await Promise.all([getDocs(qMapel), getDocs(qTka)]);
-
       const batch = writeBatch(db);
-      snapMapel.docs.forEach(d => batch.delete(d.ref));
-      snapTka.docs.forEach(d => batch.delete(d.ref));
       batch.delete(doc(db, 'siswa', siswaId));
+
+      const [snapMapel, snapTka] = await Promise.all([
+        getDocs(query(collection(db, 'nilai_mapel'), where('siswa_id', '==', siswaId))),
+        getDocs(query(collection(db, 'nilai_tka'), where('siswa_id', '==', siswaId))),
+      ]);
+
+      snapMapel.forEach(d => batch.delete(d.ref));
+      snapTka.forEach(d => batch.delete(d.ref));
       await batch.commit();
     }
 
@@ -596,8 +880,8 @@
           const q = query(collection(db, 'siswa'), where('nisn', '==', cleanNisn));
           const snap = await getDocs(q);
           if (!snap.empty) {
-            const docSnap = snap.docs[0];
-            siswaData = { id: docSnap.id, ...docSnap.data() };
+            const firstDoc = snap.docs[0];
+            siswaData = { id: firstDoc.id, ...firstDoc.data() };
           }
         }
 
@@ -611,7 +895,7 @@
         state.role = 'siswa';
         state.currentUser = siswaData;
         state.activeTab = 'beranda';
-        await fetchNilaiBySiswa(siswaData.id);
+        await Promise.all([fetchNilaiBySiswa(siswaData.id), fetchAllNilaiStats()]);
         showToast(`Selamat datang, ${siswaData.nama_lengkap}!`);
       } catch (err) {
         showToast('Terjadi kesalahan saat masuk: ' + translateFirebaseError(err), 'error');
@@ -641,7 +925,7 @@
         }
 
         state.activeTab = 'dashboard';
-        await Promise.all([fetchPengaturan(), fetchAllSiswa()]);
+        await Promise.all([fetchPengaturan(), fetchAllSiswa(), fetchAllNilaiStats()]);
         if (state.siswaList.length > 0 && !state.selectedSiswaId) {
           state.selectedSiswaId = state.siswaList[0].id;
           await fetchNilaiBySiswa(state.selectedSiswaId);
@@ -676,31 +960,28 @@
       render();
     }
 
-    // Inisialisasi sesi aplikasi
+    // Inisialisasi sesi saat halaman pertama kali dimuat
     async function initSession() {
-      render(); // Tampilkan splash loading singkat
       await fetchPengaturan();
 
       if (!IS_PREVIEW && auth) {
-        // Pantau sesi Firebase Auth Admin secara resmi
         onAuthStateChanged(auth, async (user) => {
           if (user && state.role !== 'admin') {
             state.role = 'admin';
             state.currentUser = user;
             state.activeTab = 'dashboard';
-            await Promise.all([fetchPengaturan(), fetchAllSiswa()]);
+            await Promise.all([fetchPengaturan(), fetchAllSiswa(), fetchAllNilaiStats()]);
             if (state.siswaList.length > 0) {
               state.selectedSiswaId = state.siswaList[0].id;
               await fetchNilaiBySiswa(state.selectedSiswaId);
             }
           }
-          state.initializing = false;
           render();
         });
-      } else {
-        state.initializing = false;
-        render();
+        return;
       }
+
+      render();
     }
 
     // =========================================================================
@@ -949,6 +1230,8 @@
       const isLulus = (s.status_kelulusan || '').toUpperCase() === 'LULUS';
       const avgMapel = calcAverage(state.nilaiMapel);
       const avgTka = calcAverage(state.nilaiTka);
+      const rankMapel = getRankingInfo(state.allNilaiMapel, s.id);
+      const rankTka = getRankingInfo(state.allNilaiTka, s.id);
 
       return `
         <div class="space-y-6">
@@ -976,9 +1259,23 @@
                   <p class="text-xs text-pink-100 font-medium">Tempat, Tanggal Lahir</p>
                   <p class="text-sm font-bold">${escapeHtml(s.tempat_tanggal_lahir || '-')}</p>
                 </div>
-                <div class="text-right">
-                  <p class="text-xs text-pink-100 font-medium">Rata-rata Nilai Mapel</p>
-                  <p class="text-3xl font-extrabold tabular-nums">${avgMapel}</p>
+                <div class="flex flex-wrap items-end gap-5 sm:gap-6">
+                  <div class="text-left sm:text-right">
+                    <p class="text-xs text-pink-100 font-medium flex items-center sm:justify-end gap-1">
+                      <i data-lucide="trophy" class="w-3.5 h-3.5 text-amber-300"></i> Ranking Mapel
+                    </p>
+                    <p class="text-2xl sm:text-3xl font-extrabold tabular-nums">${rankMapel ? `#${rankMapel.rank}` : '-'}${rankMapel ? `<span class="text-sm font-semibold text-pink-100/80"> / ${rankMapel.total}</span>` : ''}</p>
+                  </div>
+                  <div class="text-left sm:text-right">
+                    <p class="text-xs text-pink-100 font-medium flex items-center sm:justify-end gap-1">
+                      <i data-lucide="award" class="w-3.5 h-3.5 text-amber-300"></i> Ranking TKA
+                    </p>
+                    <p class="text-2xl sm:text-3xl font-extrabold tabular-nums">${rankTka ? `#${rankTka.rank}` : '-'}${rankTka ? `<span class="text-sm font-semibold text-pink-100/80"> / ${rankTka.total}</span>` : ''}</p>
+                  </div>
+                  <div class="text-left sm:text-right">
+                    <p class="text-xs text-pink-100 font-medium">Rata-rata Nilai Mapel</p>
+                    <p class="text-2xl sm:text-3xl font-extrabold tabular-nums">${avgMapel}</p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1078,6 +1375,7 @@
     function renderSiswaNilaiMapel() {
       if (!isPengumumanTersedia()) return renderSiswaLockedCard();
       const avg = calcAverage(state.nilaiMapel);
+      const rankInfo = getRankingInfo(state.allNilaiMapel, state.currentUser?.id);
 
       return `
         <div class="space-y-5">
@@ -1086,9 +1384,16 @@
               <h2 class="text-xl font-extrabold text-slate-900">Rincian Nilai Mata Pelajaran</h2>
               <p class="text-sm text-slate-500">Daftar nilai akhir mata pelajaran</p>
             </div>
-            <div class="px-4 py-2 rounded-2xl bg-white border border-pink-100 shadow-soft flex items-center gap-3">
-              <span class="text-xs font-bold text-slate-400 uppercase">Rata-rata</span>
-              <span class="text-lg font-extrabold text-blush-700 tabular-nums">${avg}</span>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <div class="px-4 py-2 rounded-2xl bg-white border border-pink-100 shadow-soft flex items-center gap-3">
+                <span class="text-xs font-bold text-slate-400 uppercase">Rata-rata</span>
+                <span class="text-lg font-extrabold text-blush-700 tabular-nums">${avg}</span>
+              </div>
+              <div class="px-4 py-2 rounded-2xl bg-amber-50 border border-amber-200/80 shadow-soft flex items-center gap-2">
+                <i data-lucide="trophy" class="w-4 h-4 text-amber-600"></i>
+                <span class="text-xs font-bold text-amber-800 uppercase">Ranking</span>
+                <span class="text-lg font-extrabold text-amber-700 tabular-nums">${rankInfo ? `#${rankInfo.rank} / ${rankInfo.total}` : '-'}</span>
+              </div>
             </div>
           </div>
 
@@ -1107,7 +1412,8 @@
                   <thead>
                     <tr class="bg-blush-50/80 border-b border-pink-100 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                       <th class="py-3.5 px-5">Mata Pelajaran</th>
-                      <th class="py-3.5 px-5 text-center">Nilai</th>
+                      <th class="py-3.5 px-4 text-center">Nilai</th>
+                      <th class="py-3.5 px-4 text-center">Ranking</th>
                       <th class="py-3.5 px-5 text-right">Predikat</th>
                     </tr>
                   </thead>
@@ -1125,8 +1431,11 @@
                             </div>
                           </div>
                         </td>
-                        <td class="py-4 px-5 text-center">
+                        <td class="py-4 px-4 text-center">
                           <span class="text-base font-extrabold text-slate-900 tabular-nums">${escapeHtml(item.nilai)}</span>
+                        </td>
+                        <td class="py-4 px-4 text-center">
+                          ${item.ranking ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-extrabold tabular-nums">#${escapeHtml(item.ranking)}</span>` : '<span class="text-xs text-slate-400">-</span>'}
                         </td>
                         <td class="py-4 px-5 text-right">
                           <span class="inline-flex px-3 py-1 rounded-full text-xs font-bold border ${getPredikatBadgeClass(item.predikat)}">
@@ -1147,6 +1456,7 @@
     function renderSiswaNilaiTka() {
       if (!isPengumumanTersedia()) return renderSiswaLockedCard();
       const avg = calcAverage(state.nilaiTka);
+      const rankInfo = getRankingInfo(state.allNilaiTka, state.currentUser?.id);
 
       return `
         <div class="space-y-5">
@@ -1155,9 +1465,16 @@
               <h2 class="text-xl font-extrabold text-slate-900">Rincian Nilai Hasil TKA</h2>
               <p class="text-sm text-slate-500">Capaian Tes Kemampuan Akademik (TKA) Siswa</p>
             </div>
-            <div class="px-4 py-2 rounded-2xl bg-white border border-purple-100 shadow-soft flex items-center gap-3">
-              <span class="text-xs font-bold text-slate-400 uppercase">Rata-rata TKA</span>
-              <span class="text-lg font-extrabold text-purple-700 tabular-nums">${avg}</span>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <div class="px-4 py-2 rounded-2xl bg-white border border-purple-100 shadow-soft flex items-center gap-3">
+                <span class="text-xs font-bold text-slate-400 uppercase">Rata-rata TKA</span>
+                <span class="text-lg font-extrabold text-purple-700 tabular-nums">${avg}</span>
+              </div>
+              <div class="px-4 py-2 rounded-2xl bg-pastel-lavender border border-purple-200/80 shadow-soft flex items-center gap-2">
+                <i data-lucide="trophy" class="w-4 h-4 text-purple-600"></i>
+                <span class="text-xs font-bold text-purple-800 uppercase">Ranking</span>
+                <span class="text-lg font-extrabold text-purple-700 tabular-nums">${rankInfo ? `#${rankInfo.rank} / ${rankInfo.total}` : '-'}</span>
+              </div>
             </div>
           </div>
 
@@ -1176,7 +1493,8 @@
                   <thead>
                     <tr class="bg-pastel-lavender/45 border-b border-purple-100 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                       <th class="py-3.5 px-5">Bidang / Materi TKA</th>
-                      <th class="py-3.5 px-5 text-center">Nilai</th>
+                      <th class="py-3.5 px-4 text-center">Nilai</th>
+                      <th class="py-3.5 px-4 text-center">Ranking</th>
                       <th class="py-3.5 px-5 text-right">Predikat</th>
                     </tr>
                   </thead>
@@ -1194,8 +1512,11 @@
                             </div>
                           </div>
                         </td>
-                        <td class="py-4 px-5 text-center">
+                        <td class="py-4 px-4 text-center">
                           <span class="text-base font-extrabold text-slate-900 tabular-nums">${escapeHtml(item.nilai)}</span>
+                        </td>
+                        <td class="py-4 px-4 text-center">
+                          ${item.ranking ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-pastel-lavender border border-purple-200 text-purple-800 text-xs font-extrabold tabular-nums">#${escapeHtml(item.ranking)}</span>` : '<span class="text-xs text-slate-400">-</span>'}
                         </td>
                         <td class="py-4 px-5 text-right">
                           <span class="inline-flex px-3 py-1 rounded-full text-xs font-bold border ${getPredikatBadgeClass(item.predikat)}">
@@ -1258,14 +1579,14 @@
               <div class="w-10 h-10 rounded-2xl bg-white/80 text-amber-600 flex items-center justify-center mb-3 shadow-sm">
                 <i data-lucide="book-open" class="w-5 h-5"></i>
               </div>
-              <p id="stat-avg-mapel" class="text-2xl font-extrabold text-slate-900 tabular-nums">...</p>
+              <p id="stat-avg-mapel" class="text-2xl font-extrabold text-slate-900 tabular-nums">${calcAverage(state.allNilaiMapel)}</p>
               <p class="text-xs font-bold text-amber-900/70">Rata-rata Mapel</p>
             </div>
             <div class="rounded-3xl p-5 bg-pastel-lavender/80 border border-purple-200/60">
               <div class="w-10 h-10 rounded-2xl bg-white/80 text-purple-600 flex items-center justify-center mb-3 shadow-sm">
                 <i data-lucide="award" class="w-5 h-5"></i>
               </div>
-              <p id="stat-avg-tka" class="text-2xl font-extrabold text-slate-900 tabular-nums">...</p>
+              <p id="stat-avg-tka" class="text-2xl font-extrabold text-slate-900 tabular-nums">${calcAverage(state.allNilaiTka)}</p>
               <p class="text-xs font-bold text-purple-900/70">Rata-rata TKA</p>
             </div>
           </div>
@@ -1309,7 +1630,7 @@
       `;
     }
 
-    function renderSiswaTableInner() {
+    function renderAdminSiswaTableBody() {
       const q = (state.searchSiswa || '').toLowerCase();
       const filtered = state.siswaList.filter(s =>
         (s.nama_lengkap || '').toLowerCase().includes(q) ||
@@ -1324,7 +1645,7 @@
               <i data-lucide="users" class="w-7 h-7"></i>
             </div>
             <p class="text-sm font-bold text-slate-700">${state.siswaList.length === 0 ? 'Belum ada data siswa' : 'Siswa tidak ditemukan'}</p>
-            <p class="text-xs text-slate-400 mt-1">${state.siswaList.length === 0 ? 'Klik tombol "Tambah Siswa" untuk menambahkan peserta kelulusan.' : 'Coba ubah kata kunci pencarian Anda.'}</p>
+            <p class="text-xs text-slate-400 mt-1">${state.siswaList.length === 0 ? 'Klik tombol "Tambah Siswa" atau "Import" untuk menambahkan peserta kelulusan.' : 'Coba gunakan kata kunci pencarian lainnya.'}</p>
           </div>
         `;
       }
@@ -1380,9 +1701,17 @@
               <h2 class="text-xl font-extrabold text-slate-900">Data Siswa Kelas 6</h2>
               <p class="text-sm text-slate-500">Siswa login cukup menggunakan NISN tanpa password</p>
             </div>
-            <button id="btn-add-siswa" class="px-5 py-2.5 rounded-2xl hero-card-gradient text-white font-bold text-sm shadow-md hover:opacity-95 transition flex items-center justify-center gap-2">
-              <i data-lucide="user-plus" class="w-4 h-4"></i> Tambah Siswa
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-download-template" class="px-4 py-2.5 rounded-2xl bg-white border border-pink-200 text-blush-700 font-bold text-sm shadow-soft hover:bg-blush-50 transition flex items-center justify-center gap-2">
+                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Template
+              </button>
+              <button id="btn-import-siswa" class="px-4 py-2.5 rounded-2xl bg-pastel-lavender border border-purple-200 text-purple-800 font-bold text-sm shadow-soft hover:brightness-95 transition flex items-center justify-center gap-2">
+                <i data-lucide="upload" class="w-4 h-4"></i> Import
+              </button>
+              <button id="btn-add-siswa" class="px-5 py-2.5 rounded-2xl hero-card-gradient text-white font-bold text-sm shadow-md hover:opacity-95 transition flex items-center justify-center gap-2">
+                <i data-lucide="user-plus" class="w-4 h-4"></i> Tambah Siswa
+              </button>
+            </div>
           </div>
 
           <!-- Search Bar -->
@@ -1392,9 +1721,9 @@
               class="w-full pl-11 pr-4 py-3 rounded-2xl bg-white border border-pink-100 shadow-soft text-sm focus:outline-none focus:ring-2 focus:ring-blush-500/25" />
           </div>
 
-          <!-- Tabel Data Siswa (Diperbarui langsung saat mengetik tanpa re-render penuh) -->
-          <div id="siswa-table-wrapper" class="bg-white rounded-[28px] shadow-soft border border-pink-100 overflow-hidden">
-            ${renderSiswaTableInner()}
+          <!-- Tabel Data Siswa -->
+          <div id="siswa-table-container" class="bg-white rounded-[28px] shadow-soft border border-pink-100 overflow-hidden">
+            ${renderAdminSiswaTableBody()}
           </div>
         </div>
       `;
@@ -1402,6 +1731,8 @@
 
     function renderAdminInputNilai() {
       const selectedSiswa = state.siswaList.find(s => s.id === state.selectedSiswaId);
+      const rankMapel = selectedSiswa ? getRankingInfo(state.allNilaiMapel, selectedSiswa.id) : null;
+      const rankTka = selectedSiswa ? getRankingInfo(state.allNilaiTka, selectedSiswa.id) : null;
 
       return `
         <div class="space-y-6">
@@ -1432,14 +1763,28 @@
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <!-- PANEL 1: RINCIAN NILAI MATA PELAJARAN -->
               <div class="bg-white rounded-[28px] shadow-soft border border-pink-100 overflow-hidden flex flex-col">
-                <div class="p-5 border-b border-pink-100 flex items-center justify-between bg-blush-50/50">
+                <div class="p-5 border-b border-pink-100 flex flex-wrap items-center justify-between gap-2.5 bg-blush-50/50">
                   <div>
                     <h3 class="text-sm font-extrabold text-slate-900">Rincian Nilai Mata Pelajaran</h3>
-                    <p class="text-xs text-slate-500">Rata-rata: <strong class="text-blush-700 tabular-nums">${calcAverage(state.nilaiMapel)}</strong></p>
+                    <div class="flex flex-wrap items-center gap-2 mt-1">
+                      <p class="text-xs text-slate-500">Rata-rata: <strong class="text-blush-700 tabular-nums">${calcAverage(state.nilaiMapel)}</strong></p>
+                      <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-extrabold tabular-nums">
+                        <i data-lucide="trophy" class="w-3 h-3 text-amber-600"></i>
+                        Ranking: ${rankMapel ? `#${rankMapel.rank} / ${rankMapel.total}` : '-'}
+                      </span>
+                    </div>
                   </div>
-                  <button id="btn-add-mapel" class="px-3.5 py-2 rounded-xl hero-card-gradient text-white text-xs font-bold shadow-sm hover:opacity-95 transition flex items-center gap-1.5">
-                    <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah
-                  </button>
+                  <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button id="btn-template-mapel" class="px-3 py-2 rounded-xl bg-white border border-pink-200 text-blush-700 text-xs font-bold hover:bg-blush-50 transition flex items-center gap-1" title="Unduh Template Nilai Mapel">
+                      <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Template
+                    </button>
+                    <button id="btn-import-mapel" class="px-3 py-2 rounded-xl bg-pastel-lavender border border-purple-200 text-purple-800 text-xs font-bold hover:brightness-95 transition flex items-center gap-1" title="Import Nilai Mapel">
+                      <i data-lucide="upload" class="w-3.5 h-3.5"></i> Import
+                    </button>
+                    <button id="btn-add-mapel" class="px-3.5 py-2 rounded-xl hero-card-gradient text-white text-xs font-bold shadow-sm hover:opacity-95 transition flex items-center gap-1.5">
+                      <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah
+                    </button>
+                  </div>
                 </div>
                 <div class="p-4 flex-1">
                   ${state.nilaiMapel.length === 0 ? `
@@ -1450,7 +1795,10 @@
                         <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-blush-50/45 border border-pink-100/70">
                           <div class="min-w-0">
                             <p class="text-sm font-bold text-slate-900 truncate">${escapeHtml(m.mata_pelajaran)}</p>
-                            <span class="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getPredikatBadgeClass(m.predikat)}">${escapeHtml(m.predikat)}</span>
+                            <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                              <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getPredikatBadgeClass(m.predikat)}">${escapeHtml(m.predikat)}</span>
+                              ${m.ranking ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-extrabold tabular-nums"><i data-lucide="trophy" class="w-3 h-3 text-amber-600"></i> Rank #${escapeHtml(m.ranking)}</span>` : ''}
+                            </div>
                           </div>
                           <div class="flex items-center gap-2 shrink-0">
                             <span class="text-lg font-extrabold text-slate-900 tabular-nums mr-1">${escapeHtml(m.nilai)}</span>
@@ -1466,14 +1814,28 @@
 
               <!-- PANEL 2: RINCIAN NILAI HASIL TKA -->
               <div class="bg-white rounded-[28px] shadow-soft border border-purple-100 overflow-hidden flex flex-col">
-                <div class="p-5 border-b border-purple-100 flex items-center justify-between bg-pastel-lavender/40">
+                <div class="p-5 border-b border-purple-100 flex flex-wrap items-center justify-between gap-2.5 bg-pastel-lavender/40">
                   <div>
                     <h3 class="text-sm font-extrabold text-slate-900">Rincian Nilai Hasil TKA</h3>
-                    <p class="text-xs text-slate-500">Rata-rata: <strong class="text-purple-700 tabular-nums">${calcAverage(state.nilaiTka)}</strong></p>
+                    <div class="flex flex-wrap items-center gap-2 mt-1">
+                      <p class="text-xs text-slate-500">Rata-rata: <strong class="text-purple-700 tabular-nums">${calcAverage(state.nilaiTka)}</strong></p>
+                      <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-purple-200 text-purple-800 text-[11px] font-extrabold tabular-nums">
+                        <i data-lucide="trophy" class="w-3 h-3 text-purple-600"></i>
+                        Ranking: ${rankTka ? `#${rankTka.rank} / ${rankTka.total}` : '-'}
+                      </span>
+                    </div>
                   </div>
-                  <button id="btn-add-tka" class="px-3.5 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold shadow-sm hover:bg-purple-700 transition flex items-center gap-1.5">
-                    <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah
-                  </button>
+                  <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button id="btn-template-tka" class="px-3 py-2 rounded-xl bg-white border border-purple-200 text-purple-700 text-xs font-bold hover:bg-purple-50 transition flex items-center gap-1" title="Unduh Template Nilai TKA">
+                      <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Template
+                    </button>
+                    <button id="btn-import-tka" class="px-3 py-2 rounded-xl bg-blush-100 border border-pink-200 text-blush-700 text-xs font-bold hover:brightness-95 transition flex items-center gap-1" title="Import Nilai TKA">
+                      <i data-lucide="upload" class="w-3.5 h-3.5"></i> Import
+                    </button>
+                    <button id="btn-add-tka" class="px-3.5 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold shadow-sm hover:bg-purple-700 transition flex items-center gap-1.5">
+                      <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah
+                    </button>
+                  </div>
                 </div>
                 <div class="p-4 flex-1">
                   ${state.nilaiTka.length === 0 ? `
@@ -1484,7 +1846,10 @@
                         <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-purple-50/40 border border-purple-100/70">
                           <div class="min-w-0">
                             <p class="text-sm font-bold text-slate-900 truncate">${escapeHtml(t.bidang_tka)}</p>
-                            <span class="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getPredikatBadgeClass(t.predikat)}">${escapeHtml(t.predikat)}</span>
+                            <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                              <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getPredikatBadgeClass(t.predikat)}">${escapeHtml(t.predikat)}</span>
+                              ${t.ranking ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-purple-200 text-purple-800 text-[11px] font-extrabold tabular-nums"><i data-lucide="trophy" class="w-3 h-3 text-purple-600"></i> Rank #${escapeHtml(t.ranking)}</span>` : ''}
+                            </div>
                           </div>
                           <div class="flex items-center gap-2 shrink-0">
                             <span class="text-lg font-extrabold text-slate-900 tabular-nums mr-1">${escapeHtml(t.nilai)}</span>
@@ -1544,7 +1909,7 @@
               </div>
               <input type="checkbox" id="set-dibuka" ${p.pengumuman_dibuka ? 'checked' : ''} class="w-5 h-5 accent-blush-600 rounded cursor-pointer" />
             </div>
-            <button id="btn-save-pengaturan" type="submit" class="w-full py-3.5 rounded-2xl hero-card-gradient text-white font-bold text-sm shadow-md hover:opacity-95 transition flex items-center justify-center gap-2 disabled:opacity-60">
+            <button type="submit" id="btn-save-pengaturan" class="w-full py-3.5 rounded-2xl hero-card-gradient text-white font-bold text-sm shadow-md hover:opacity-95 transition flex items-center justify-center gap-2 disabled:opacity-60">
               <i data-lucide="save" class="w-4 h-4"></i> Simpan Pengaturan
             </button>
           </form>
@@ -1553,8 +1918,447 @@
     }
 
     // =========================================================================
-    // MODAL FORM CRUD ADMIN (SISWA, NILAI MAPEL, NILAI TKA)
+    // MODAL FORM CRUD ADMIN (IMPORT SISWA, SISWA, NILAI MAPEL, NILAI TKA)
     // =========================================================================
+    function openImportSiswaModal() {
+      openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-lg font-extrabold text-slate-900">Import Data Siswa</h3>
+          <button id="btn-close-modal" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div class="space-y-4">
+          <div class="p-4 rounded-2xl bg-blush-50/70 border border-pink-100 text-xs text-slate-600 space-y-1.5">
+            <p class="font-bold text-slate-800">Format Kolom File (.xlsx / .xls / .csv):</p>
+            <p class="font-mono text-[11px] text-blush-700">nisn, nama_lengkap, kelas, tempat_tanggal_lahir, status_kelulusan, catatan_wali</p>
+            <p class="text-slate-500">Gunakan tombol <strong>Template</strong> terlebih dahulu agar struktur kolom sesuai. NISN duplikat akan otomatis dilewati.</p>
+          </div>
+          <form id="form-import-siswa" class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-500 uppercase mb-1.5">Pilih File Excel / CSV</label>
+              <input type="file" id="input-file-import" accept=".xlsx,.xls,.csv" required
+                class="w-full px-3.5 py-3 rounded-2xl bg-slate-50 border border-dashed border-pink-300 text-sm text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-blush-100 file:text-blush-700 hover:file:bg-blush-200 cursor-pointer" />
+            </div>
+            <div class="flex gap-3 pt-1">
+              <button type="button" id="btn-cancel-modal" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-sm">Batal</button>
+              <button type="submit" id="btn-submit-import" class="flex-1 py-2.5 rounded-xl hero-card-gradient text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 disabled:opacity-60">
+                <i data-lucide="upload" class="w-4 h-4"></i> Mulai Import
+              </button>
+            </div>
+          </form>
+        </div>
+      `);
+
+      document.getElementById('btn-close-modal').onclick = closeModal;
+      document.getElementById('btn-cancel-modal').onclick = closeModal;
+
+      document.getElementById('form-import-siswa').onsubmit = async (e) => {
+        e.preventDefault();
+        const fileInput = document.getElementById('input-file-import');
+        const file = fileInput.files?.[0];
+        if (!file) {
+          showToast('Silakan pilih file Excel atau CSV terlebih dahulu', 'error');
+          return;
+        }
+
+        const btnSubmit = document.getElementById('btn-submit-import');
+        btnSubmit.disabled = true;
+        btnSubmit.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Mengimpor...';
+        if (window.lucide) lucide.createIcons();
+
+        try {
+          let rawRows = [];
+          const ext = file.name.split('.').pop().toLowerCase();
+
+          if (window.XLSX && (ext === 'xlsx' || ext === 'xls' || ext === 'csv')) {
+            const buffer = await file.arrayBuffer();
+            const wb = window.XLSX.read(buffer, { type: 'array' });
+            const firstSheet = wb.Sheets[wb.SheetNames[0]];
+            rawRows = window.XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+          } else if (ext === 'csv') {
+            const text = await file.text();
+            rawRows = parseCsvText(text);
+          } else {
+            throw new Error('Library Excel belum termuat. Silakan gunakan format .csv atau muat ulang halaman.');
+          }
+
+          if (!rawRows || rawRows.length === 0) {
+            showToast('File tidak berisi data siswa.', 'error');
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '<i data-lucide="upload" class="w-4 h-4"></i> Mulai Import';
+            if (window.lucide) lucide.createIcons();
+            return;
+          }
+
+          // Normalisasi nama kolom (case-insensitive & fleksibel)
+          const getVal = (row, keys) => {
+            for (const k of Object.keys(row)) {
+              const norm = k.toLowerCase().trim().replace(/[\s-]+/g, '_');
+              if (keys.includes(norm)) return String(row[k] ?? '').trim();
+            }
+            return '';
+          };
+
+          const existingNisns = new Set(state.siswaList.map(s => String(s.nisn || '').trim()));
+          const seenInFile = new Set();
+          const toInsert = [];
+          let skippedDup = 0;
+          let skippedInvalid = 0;
+
+          for (const row of rawRows) {
+            const nisn = getVal(row, ['nisn']);
+            const nama = getVal(row, ['nama_lengkap', 'nama', 'nama_siswa']);
+            if (!nisn || !nama) {
+              skippedInvalid++;
+              continue;
+            }
+            if (existingNisns.has(nisn) || seenInFile.has(nisn)) {
+              skippedDup++;
+              continue;
+            }
+            seenInFile.add(nisn);
+
+            const statusRaw = getVal(row, ['status_kelulusan', 'status']).toUpperCase();
+            const status = statusRaw === 'TIDAK LULUS' ? 'TIDAK LULUS' : 'LULUS';
+
+            toInsert.push({
+              nisn,
+              nama_lengkap: nama,
+              kelas: getVal(row, ['kelas']) || '6A',
+              tempat_tanggal_lahir: getVal(row, ['tempat_tanggal_lahir', 'ttl']),
+              status_kelulusan: status,
+              catatan_wali: getVal(row, ['catatan_wali', 'catatan']),
+            });
+          }
+
+          if (toInsert.length === 0) {
+            showToast(`Tidak ada data baru yang diimpor (${skippedDup} duplikat, ${skippedInvalid} tidak valid).`, 'error');
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '<i data-lucide="upload" class="w-4 h-4"></i> Mulai Import';
+            if (window.lucide) lucide.createIcons();
+            return;
+          }
+
+          if (IS_PREVIEW) {
+            toInsert.forEach(item => mockDB.siswa.push({ id: generateTempId(), ...item }));
+          } else {
+            const chunkSize = 400;
+            for (let i = 0; i < toInsert.length; i += chunkSize) {
+              const chunk = toInsert.slice(i, i + chunkSize);
+              const batch = writeBatch(db);
+              chunk.forEach(item => {
+                const newRef = doc(collection(db, 'siswa'));
+                batch.set(newRef, item);
+              });
+              await batch.commit();
+            }
+          }
+
+          closeModal();
+          await fetchAllSiswa();
+          const infoExtra = skippedDup > 0 ? ` (${skippedDup} NISN duplikat dilewati)` : '';
+          showToast(`Berhasil mengimpor ${toInsert.length} siswa${infoExtra}`);
+          render();
+        } catch (err) {
+          showToast('Gagal mengimpor file: ' + translateFirebaseError(err), 'error');
+          btnSubmit.disabled = false;
+          btnSubmit.innerHTML = '<i data-lucide="upload" class="w-4 h-4"></i> Mulai Import';
+          if (window.lucide) lucide.createIcons();
+        }
+      };
+    }
+
+    function openImportMapelModal() {
+      openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-lg font-extrabold text-slate-900">Import Nilai Mata Pelajaran</h3>
+          <button id="btn-close-modal" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div class="space-y-4">
+          <div class="p-4 rounded-2xl bg-blush-50/70 border border-pink-100 text-xs text-slate-600 space-y-1.5">
+            <p class="font-bold text-slate-800">Format Kolom File (.xlsx / .xls / .csv):</p>
+            <p class="font-mono text-[11px] text-blush-700">nisn, mata_pelajaran, nilai, predikat, ranking</p>
+            <p class="text-slate-500">Gunakan tombol <strong>Template</strong> agar format sesuai. Jika kolom <code>nisn</code> dikosongkan, nilai otomatis masuk ke siswa yang sedang dipilih. Predikat otomatis terisi jika kosong.</p>
+          </div>
+          <form id="form-import-mapel" class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-500 uppercase mb-1.5">Pilih File Excel / CSV</label>
+              <input type="file" id="input-file-import-mapel" accept=".xlsx,.xls,.csv" required
+                class="w-full px-3.5 py-3 rounded-2xl bg-slate-50 border border-dashed border-pink-300 text-sm text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-blush-100 file:text-blush-700 hover:file:bg-blush-200 cursor-pointer" />
+            </div>
+            <div class="flex gap-3 pt-1">
+              <button type="button" id="btn-cancel-modal" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-sm">Batal</button>
+              <button type="submit" id="btn-submit-import-mapel" class="flex-1 py-2.5 rounded-xl hero-card-gradient text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 disabled:opacity-60">
+                <i data-lucide="upload" class="w-4 h-4"></i> Mulai Import
+              </button>
+            </div>
+          </form>
+        </div>
+      `);
+
+      document.getElementById('btn-close-modal').onclick = closeModal;
+      document.getElementById('btn-cancel-modal').onclick = closeModal;
+
+      document.getElementById('form-import-mapel').onsubmit = async (e) => {
+        e.preventDefault();
+        const file = document.getElementById('input-file-import-mapel').files?.[0];
+        if (!file) {
+          showToast('Silakan pilih file Excel atau CSV terlebih dahulu', 'error');
+          return;
+        }
+
+        const btnSubmit = document.getElementById('btn-submit-import-mapel');
+        btnSubmit.disabled = true;
+        btnSubmit.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Mengimpor...';
+        if (window.lucide) lucide.createIcons();
+
+        try {
+          let rawRows = [];
+          const ext = file.name.split('.').pop().toLowerCase();
+
+          if (window.XLSX && (ext === 'xlsx' || ext === 'xls' || ext === 'csv')) {
+            const buffer = await file.arrayBuffer();
+            const wb = window.XLSX.read(buffer, { type: 'array' });
+            const firstSheet = wb.Sheets[wb.SheetNames[0]];
+            rawRows = window.XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+          } else if (ext === 'csv') {
+            const text = await file.text();
+            rawRows = parseCsvText(text);
+          } else {
+            throw new Error('Library Excel belum termuat. Silakan gunakan format .csv atau muat ulang halaman.');
+          }
+
+          if (!rawRows || rawRows.length === 0) {
+            showToast('File tidak berisi data nilai mata pelajaran.', 'error');
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '<i data-lucide="upload" class="w-4 h-4"></i> Mulai Import';
+            if (window.lucide) lucide.createIcons();
+            return;
+          }
+
+          const getVal = (row, keys) => {
+            for (const k of Object.keys(row)) {
+              const norm = k.toLowerCase().trim().replace(/[\s-]+/g, '_');
+              if (keys.includes(norm)) return String(row[k] ?? '').trim();
+            }
+            return '';
+          };
+
+          const nisnToSiswaId = new Map(
+            state.siswaList.map(s => [String(s.nisn || '').trim(), s.id])
+          );
+          const toInsert = [];
+          let skippedInvalid = 0;
+
+          rawRows.forEach((row, index) => {
+            const nisn = getVal(row, ['nisn']);
+            const siswaId = nisn ? nisnToSiswaId.get(nisn) : state.selectedSiswaId;
+            const mapel = getVal(row, ['mata_pelajaran', 'mapel', 'nama_mapel']);
+            const nilaiRaw = getVal(row, ['nilai', 'skor']);
+            const nilai = parseFloat(nilaiRaw);
+
+            if (!siswaId || !mapel || isNaN(nilai)) {
+              skippedInvalid++;
+              return;
+            }
+
+            const predikat = getVal(row, ['predikat']) || getAutoPredikatMapel(nilai);
+            const rankRaw = getVal(row, ['ranking', 'rangking', 'peringkat']);
+            const ranking = rankRaw !== '' && !isNaN(Number(rankRaw)) ? Number(rankRaw) : null;
+
+            toInsert.push({
+              siswa_id: siswaId,
+              mata_pelajaran: mapel,
+              nilai,
+              predikat,
+              ranking,
+              urutan: state.nilaiMapel.length + index + 1,
+            });
+          });
+
+          if (toInsert.length === 0) {
+            showToast(`Tidak ada data valid yang dapat diimpor (${skippedInvalid} baris dilewati).`, 'error');
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '<i data-lucide="upload" class="w-4 h-4"></i> Mulai Import';
+            if (window.lucide) lucide.createIcons();
+            return;
+          }
+
+          if (IS_PREVIEW) {
+            toInsert.forEach(item => mockDB.nilai_mapel.push({ id: generateTempId(), ...item }));
+          } else {
+            const chunkSize = 400;
+            for (let i = 0; i < toInsert.length; i += chunkSize) {
+              const chunk = toInsert.slice(i, i + chunkSize);
+              const batch = writeBatch(db);
+              chunk.forEach(item => {
+                const newRef = doc(collection(db, 'nilai_mapel'));
+                batch.set(newRef, item);
+              });
+              await batch.commit();
+            }
+          }
+
+          closeModal();
+          await syncItemRankings('mapel', toInsert.map(x => x.mata_pelajaran));
+          await Promise.all([fetchNilaiBySiswa(state.selectedSiswaId), fetchAllNilaiStats()]);
+          const extra = skippedInvalid > 0 ? ` (${skippedInvalid} baris tidak valid dilewati)` : '';
+          showToast(`Berhasil mengimpor ${toInsert.length} nilai mata pelajaran${extra}`);
+          render();
+        } catch (err) {
+          showToast('Gagal mengimpor nilai: ' + translateFirebaseError(err), 'error');
+          btnSubmit.disabled = false;
+          btnSubmit.innerHTML = '<i data-lucide="upload" class="w-4 h-4"></i> Mulai Import';
+          if (window.lucide) lucide.createIcons();
+        }
+      };
+    }
+
+    function openImportTkaModal() {
+      openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-lg font-extrabold text-slate-900">Import Nilai Hasil TKA</h3>
+          <button id="btn-close-modal" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div class="space-y-4">
+          <div class="p-4 rounded-2xl bg-purple-50/70 border border-purple-100 text-xs text-slate-600 space-y-1.5">
+            <p class="font-bold text-slate-800">Format Kolom File (.xlsx / .xls / .csv):</p>
+            <p class="font-mono text-[11px] text-purple-700">nisn, bidang_tka, nilai, predikat, ranking</p>
+            <p class="text-slate-500">Gunakan tombol <strong>Template</strong> agar format sesuai. Jika kolom <code>nisn</code> dikosongkan, nilai otomatis masuk ke siswa yang sedang dipilih. Predikat otomatis terisi jika kosong.</p>
+          </div>
+          <form id="form-import-tka" class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-500 uppercase mb-1.5">Pilih File Excel / CSV</label>
+              <input type="file" id="input-file-import-tka" accept=".xlsx,.xls,.csv" required
+                class="w-full px-3.5 py-3 rounded-2xl bg-slate-50 border border-dashed border-purple-300 text-sm text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-pastel-lavender file:text-purple-700 hover:file:bg-purple-200 cursor-pointer" />
+            </div>
+            <div class="flex gap-3 pt-1">
+              <button type="button" id="btn-cancel-modal" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-sm">Batal</button>
+              <button type="submit" id="btn-submit-import-tka" class="flex-1 py-2.5 rounded-xl bg-purple-600 text-white font-bold text-sm shadow-md hover:bg-purple-700 flex items-center justify-center gap-2 disabled:opacity-60">
+                <i data-lucide="upload" class="w-4 h-4"></i> Mulai Import
+              </button>
+            </div>
+          </form>
+        </div>
+      `);
+
+      document.getElementById('btn-close-modal').onclick = closeModal;
+      document.getElementById('btn-cancel-modal').onclick = closeModal;
+
+      document.getElementById('form-import-tka').onsubmit = async (e) => {
+        e.preventDefault();
+        const file = document.getElementById('input-file-import-tka').files?.[0];
+        if (!file) {
+          showToast('Silakan pilih file Excel atau CSV terlebih dahulu', 'error');
+          return;
+        }
+
+        const btnSubmit = document.getElementById('btn-submit-import-tka');
+        btnSubmit.disabled = true;
+        btnSubmit.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Mengimpor...';
+        if (window.lucide) lucide.createIcons();
+
+        try {
+          let rawRows = [];
+          const ext = file.name.split('.').pop().toLowerCase();
+
+          if (window.XLSX && (ext === 'xlsx' || ext === 'xls' || ext === 'csv')) {
+            const buffer = await file.arrayBuffer();
+            const wb = window.XLSX.read(buffer, { type: 'array' });
+            const firstSheet = wb.Sheets[wb.SheetNames[0]];
+            rawRows = window.XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+          } else if (ext === 'csv') {
+            const text = await file.text();
+            rawRows = parseCsvText(text);
+          } else {
+            throw new Error('Library Excel belum termuat. Silakan gunakan format .csv atau muat ulang halaman.');
+          }
+
+          if (!rawRows || rawRows.length === 0) {
+            showToast('File tidak berisi data nilai TKA.', 'error');
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '<i data-lucide="upload" class="w-4 h-4"></i> Mulai Import';
+            if (window.lucide) lucide.createIcons();
+            return;
+          }
+
+          const getVal = (row, keys) => {
+            for (const k of Object.keys(row)) {
+              const norm = k.toLowerCase().trim().replace(/[\s-]+/g, '_');
+              if (keys.includes(norm)) return String(row[k] ?? '').trim();
+            }
+            return '';
+          };
+
+          const nisnToSiswaId = new Map(
+            state.siswaList.map(s => [String(s.nisn || '').trim(), s.id])
+          );
+          const toInsert = [];
+          let skippedInvalid = 0;
+
+          rawRows.forEach((row, index) => {
+            const nisn = getVal(row, ['nisn']);
+            const siswaId = nisn ? nisnToSiswaId.get(nisn) : state.selectedSiswaId;
+            const bidang = getVal(row, ['bidang_tka', 'materi_tka', 'bidang', 'materi', 'tka']);
+            const nilaiRaw = getVal(row, ['nilai', 'skor']);
+            const nilai = parseFloat(nilaiRaw);
+
+            if (!siswaId || !bidang || isNaN(nilai)) {
+              skippedInvalid++;
+              return;
+            }
+
+            const predikat = getVal(row, ['predikat']) || getAutoPredikatTka(nilai);
+            const rankRaw = getVal(row, ['ranking', 'rangking', 'peringkat']);
+            const ranking = rankRaw !== '' && !isNaN(Number(rankRaw)) ? Number(rankRaw) : null;
+
+            toInsert.push({
+              siswa_id: siswaId,
+              bidang_tka: bidang,
+              nilai,
+              predikat,
+              ranking,
+              urutan: state.nilaiTka.length + index + 1,
+            });
+          });
+
+          if (toInsert.length === 0) {
+            showToast(`Tidak ada data valid yang dapat diimpor (${skippedInvalid} baris dilewati).`, 'error');
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '<i data-lucide="upload" class="w-4 h-4"></i> Mulai Import';
+            if (window.lucide) lucide.createIcons();
+            return;
+          }
+
+          if (IS_PREVIEW) {
+            toInsert.forEach(item => mockDB.nilai_tka.push({ id: generateTempId(), ...item }));
+          } else {
+            const chunkSize = 400;
+            for (let i = 0; i < toInsert.length; i += chunkSize) {
+              const chunk = toInsert.slice(i, i + chunkSize);
+              const batch = writeBatch(db);
+              chunk.forEach(item => {
+                const newRef = doc(collection(db, 'nilai_tka'));
+                batch.set(newRef, item);
+              });
+              await batch.commit();
+            }
+          }
+
+          closeModal();
+          await syncItemRankings('tka', toInsert.map(x => x.bidang_tka));
+          await Promise.all([fetchNilaiBySiswa(state.selectedSiswaId), fetchAllNilaiStats()]);
+          const extra = skippedInvalid > 0 ? ` (${skippedInvalid} baris tidak valid dilewati)` : '';
+          showToast(`Berhasil mengimpor ${toInsert.length} nilai hasil TKA${extra}`);
+          render();
+        } catch (err) {
+          showToast('Gagal mengimpor nilai TKA: ' + translateFirebaseError(err), 'error');
+          btnSubmit.disabled = false;
+          btnSubmit.innerHTML = '<i data-lucide="upload" class="w-4 h-4"></i> Mulai Import';
+          if (window.lucide) lucide.createIcons();
+        }
+      };
+    }
+
     function openSiswaFormModal(existing = null) {
       openModal(`
         <div class="flex items-center justify-between mb-5">
@@ -1607,13 +2411,24 @@
       document.getElementById('btn-cancel-modal').onclick = closeModal;
       document.getElementById('form-crud-siswa').onsubmit = async (e) => {
         e.preventDefault();
+        const nisnVal = document.getElementById('f-nisn').value.trim();
+
+        // Validasi NISN Duplikat
+        const isDuplicate = state.siswaList.some(
+          s => s.nisn === nisnVal && (!existing || s.id !== existing.id)
+        );
+        if (isDuplicate) {
+          showToast('NISN tersebut sudah terdaftar pada siswa lain.', 'error');
+          return;
+        }
+
         const btnSubmit = document.getElementById('btn-submit-siswa');
         btnSubmit.disabled = true;
         btnSubmit.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Menyimpan...';
         if (window.lucide) lucide.createIcons();
 
         const payload = {
-          nisn: document.getElementById('f-nisn').value.trim(),
+          nisn: nisnVal,
           kelas: document.getElementById('f-kelas').value.trim(),
           nama_lengkap: document.getElementById('f-nama').value.trim(),
           tempat_tanggal_lahir: document.getElementById('f-ttl').value.trim(),
@@ -1622,15 +2437,6 @@
         };
 
         try {
-          // Validasi NISN duplikat sebelum simpan
-          const duplicate = await isNisnDuplicate(payload.nisn, existing?.id || null);
-          if (duplicate) {
-            showToast(`NISN ${payload.nisn} sudah terdaftar pada siswa lain.`, 'error');
-            btnSubmit.disabled = false;
-            btnSubmit.textContent = 'Simpan';
-            return;
-          }
-
           if (IS_PREVIEW) {
             if (existing) {
               const idx = mockDB.siswa.findIndex(x => x.id === existing.id);
@@ -1659,6 +2465,12 @@
 
     function openNilaiFormModal(type, existing = null) {
       const isMapel = type === 'mapel';
+      const initialNama = isMapel ? (existing?.mata_pelajaran || '') : (existing?.bidang_tka || '');
+      const initialNilai = existing?.nilai ?? '';
+      const initialAutoRank = initialNilai !== '' && initialNama
+        ? getAutoItemRanking(type, initialNama, initialNilai, existing?.id || null)
+        : (existing?.ranking ?? '');
+
       openModal(`
         <div class="flex items-center justify-between mb-5">
           <h3 class="text-lg font-extrabold text-slate-900">${existing ? 'Edit' : 'Tambah'} ${isMapel ? 'Nilai Mata Pelajaran' : 'Nilai Hasil TKA'}</h3>
@@ -1667,22 +2479,34 @@
         <form id="form-crud-nilai" class="space-y-4">
           <div>
             <label class="block text-xs font-bold text-slate-500 uppercase mb-1">${isMapel ? 'Mata Pelajaran' : 'Bidang / Materi TKA'}</label>
-            <input type="text" id="fn-nama" required value="${escapeHtml(isMapel ? (existing?.mata_pelajaran || '') : (existing?.bidang_tka || ''))}"
+            <input type="text" id="fn-nama" required value="${escapeHtml(initialNama)}"
               placeholder="${isMapel ? 'Contoh: Matematika' : 'Contoh: Literasi Membaca'}"
               class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold" />
           </div>
           <div class="grid grid-cols-2 gap-3.5">
             <div>
               <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Nilai (0 - 100)</label>
-              <input type="number" step="0.01" min="0" max="100" id="fn-nilai" required value="${escapeHtml(existing?.nilai ?? '')}" placeholder="90"
+              <input type="number" step="0.01" min="0" max="100" id="fn-nilai" required value="${escapeHtml(initialNilai)}" placeholder="90"
                 class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-extrabold tabular-nums" />
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Predikat</label>
-              <input type="text" id="fn-predikat" required value="${escapeHtml(existing?.predikat || '')}" placeholder="Otomatis / Manual"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold" />
+              <label class="block text-xs font-bold text-slate-500 uppercase mb-1 flex items-center justify-between">
+                <span>Ranking</span>
+                <span class="text-[10px] font-bold text-emerald-600 normal-case">Otomatis</span>
+              </label>
+              <input type="number" min="1" step="1" id="fn-ranking" readonly value="${escapeHtml(initialAutoRank ?? '')}" placeholder="Otomatis"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-sm font-extrabold tabular-nums cursor-not-allowed" />
             </div>
           </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Predikat</label>
+            <input type="text" id="fn-predikat" required value="${escapeHtml(existing?.predikat || '')}" placeholder="Otomatis / Manual"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold" />
+          </div>
+          <p class="text-[11px] text-slate-400 flex items-center gap-1.5">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-500 shrink-0"></i>
+            <span>Ranking dihitung & disinkronkan otomatis dari hasil nilai dibanding siswa lain.</span>
+          </p>
           <div class="flex gap-3 pt-2">
             <button type="button" id="btn-cancel-modal" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-sm">Batal</button>
             <button type="submit" id="btn-submit-nilai" class="flex-1 py-2.5 rounded-xl ${isMapel ? 'hero-card-gradient' : 'bg-purple-600'} text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 disabled:opacity-60">Simpan Nilai</button>
@@ -1690,10 +2514,23 @@
         </form>
       `);
 
-      // Otomatis isi predikat saat angka nilai diketik
-      document.getElementById('fn-nilai').addEventListener('input', (e) => {
-        const val = e.target.value;
-        document.getElementById('fn-predikat').value = isMapel ? getAutoPredikatMapel(val) : getAutoPredikatTka(val);
+      // Otomatis hitung Predikat & Ranking saat angka nilai atau nama bidang/mapel diketik
+      const updateAutoFields = () => {
+        const namaVal = document.getElementById('fn-nama').value;
+        const nilaiVal = document.getElementById('fn-nilai').value;
+        const autoRank = getAutoItemRanking(type, namaVal, nilaiVal, existing?.id || null);
+        document.getElementById('fn-ranking').value = autoRank ?? '';
+        if (nilaiVal !== '') {
+          document.getElementById('fn-predikat').value = isMapel ? getAutoPredikatMapel(nilaiVal) : getAutoPredikatTka(nilaiVal);
+        }
+      };
+
+      document.getElementById('fn-nilai').addEventListener('input', updateAutoFields);
+      document.getElementById('fn-nama').addEventListener('input', () => {
+        const namaVal = document.getElementById('fn-nama').value;
+        const nilaiVal = document.getElementById('fn-nilai').value;
+        const autoRank = getAutoItemRanking(type, namaVal, nilaiVal, existing?.id || null);
+        document.getElementById('fn-ranking').value = autoRank ?? '';
       });
 
       document.getElementById('btn-close-modal').onclick = closeModal;
@@ -1707,11 +2544,13 @@
 
         const nama = document.getElementById('fn-nama').value.trim();
         const nilai = parseFloat(document.getElementById('fn-nilai').value);
+        const autoRanking = getAutoItemRanking(type, nama, nilai, existing?.id || null);
         const predikat = document.getElementById('fn-predikat').value.trim();
         const colName = isMapel ? 'nilai_mapel' : 'nilai_tka';
+        const oldNama = isMapel ? existing?.mata_pelajaran : existing?.bidang_tka;
         const payload = isMapel
-          ? { siswa_id: state.selectedSiswaId, mata_pelajaran: nama, nilai, predikat, urutan: existing?.urutan ?? (state.nilaiMapel.length + 1) }
-          : { siswa_id: state.selectedSiswaId, bidang_tka: nama, nilai, predikat, urutan: existing?.urutan ?? (state.nilaiTka.length + 1) };
+          ? { siswa_id: state.selectedSiswaId, mata_pelajaran: nama, nilai, predikat, ranking: autoRanking, urutan: existing?.urutan ?? (state.nilaiMapel.length + 1) }
+          : { siswa_id: state.selectedSiswaId, bidang_tka: nama, nilai, predikat, ranking: autoRanking, urutan: existing?.urutan ?? (state.nilaiTka.length + 1) };
 
         try {
           if (IS_PREVIEW) {
@@ -1729,9 +2568,11 @@
               await addDoc(collection(db, colName), payload);
             }
           }
+          // Sinkronkan peringkat siswa lain pada mapel / bidang TKA yang sama (dan nama lama jika berubah)
+          await syncItemRankings(type, [nama, oldNama]);
           closeModal();
-          await fetchNilaiBySiswa(state.selectedSiswaId);
-          showToast('Data nilai berhasil disimpan');
+          await Promise.all([fetchNilaiBySiswa(state.selectedSiswaId), fetchAllNilaiStats()]);
+          showToast('Data nilai & ranking otomatis berhasil disimpan');
           render();
         } catch (err) {
           showToast('Gagal menyimpan nilai: ' + translateFirebaseError(err), 'error');
@@ -1773,21 +2614,44 @@
     // =========================================================================
     // RENDER UTAMA & EVENT BINDING
     // =========================================================================
+    function bindSiswaRowEvents() {
+      document.querySelectorAll('[data-goto-nilai]').forEach(btn => {
+        btn.onclick = async () => {
+          state.selectedSiswaId = btn.getAttribute('data-goto-nilai');
+          state.activeTab = 'nilai';
+          await Promise.all([fetchNilaiBySiswa(state.selectedSiswaId), fetchAllNilaiStats()]);
+          render();
+        };
+      });
+
+      document.querySelectorAll('[data-edit-siswa]').forEach(btn => {
+        btn.onclick = () => {
+          const item = state.siswaList.find(s => s.id === btn.getAttribute('data-edit-siswa'));
+          if (item) openSiswaFormModal(item);
+        };
+      });
+
+      document.querySelectorAll('[data-delete-siswa]').forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.getAttribute('data-delete-siswa');
+          const item = state.siswaList.find(s => s.id === id);
+          showConfirmModal('Hapus Data Siswa?', `Seluruh data dan nilai milik ${item?.nama_lengkap || 'siswa ini'} akan dihapus permanen.`, async () => {
+            try {
+              await deleteSiswaCascade(id);
+              if (state.selectedSiswaId === id) state.selectedSiswaId = '';
+              await Promise.all([fetchAllSiswa(), fetchAllNilaiStats()]);
+              showToast('Data siswa beserta seluruh nilainya berhasil dihapus');
+              render();
+            } catch (err) {
+              showToast('Gagal menghapus siswa: ' + translateFirebaseError(err), 'error');
+            }
+          });
+        };
+      });
+    }
+
     function render() {
       const root = document.getElementById('app-container');
-
-      if (state.initializing) {
-        root.innerHTML = `
-          <div class="w-full h-full flex flex-col items-center justify-center gap-3 p-6">
-            <div class="w-14 h-14 rounded-3xl hero-card-gradient text-white flex items-center justify-center shadow-lg">
-              <i data-lucide="graduation-cap" class="w-7 h-7 animate-pulse"></i>
-            </div>
-            <p class="text-sm font-bold text-slate-600">Memuat Sistem Kelulusan...</p>
-          </div>
-        `;
-        if (window.lucide) lucide.createIcons();
-        return;
-      }
 
       if (!state.role) {
         root.innerHTML = renderLoginView();
@@ -1819,46 +2683,6 @@
           if (elT) elT.textContent = calcAverage(tka);
         });
       }
-    }
-
-    function bindSiswaTableActions() {
-      document.querySelectorAll('[data-goto-nilai]').forEach(btn => {
-        btn.onclick = async () => {
-          state.selectedSiswaId = btn.getAttribute('data-goto-nilai');
-          state.activeTab = 'nilai';
-          await fetchNilaiBySiswa(state.selectedSiswaId);
-          render();
-        };
-      });
-
-      document.querySelectorAll('[data-edit-siswa]').forEach(btn => {
-        btn.onclick = () => {
-          const item = state.siswaList.find(s => s.id === btn.getAttribute('data-edit-siswa'));
-          if (item) openSiswaFormModal(item);
-        };
-      });
-
-      document.querySelectorAll('[data-delete-siswa]').forEach(btn => {
-        btn.onclick = () => {
-          const id = btn.getAttribute('data-delete-siswa');
-          const item = state.siswaList.find(s => s.id === id);
-          showConfirmModal(
-            'Hapus Data Siswa?',
-            `Seluruh data dan nilai milik ${item?.nama_lengkap || 'siswa ini'} akan dihapus permanen.`,
-            async () => {
-              try {
-                await deleteSiswaCascade(id);
-                if (state.selectedSiswaId === id) state.selectedSiswaId = '';
-                await fetchAllSiswa();
-                showToast('Data siswa beserta seluruh nilainya berhasil dihapus');
-                render();
-              } catch (err) {
-                showToast('Gagal menghapus siswa: ' + translateFirebaseError(err), 'error');
-              }
-            }
-          );
-        };
-      });
     }
 
     function bindEvents() {
@@ -1903,9 +2727,11 @@
       document.querySelectorAll('[data-nav-tab]').forEach(btn => {
         btn.onclick = async () => {
           state.activeTab = btn.getAttribute('data-nav-tab');
-          if (state.role === 'admin' && state.activeTab === 'nilai' && !state.selectedSiswaId && state.siswaList.length > 0) {
-            state.selectedSiswaId = state.siswaList[0].id;
-            await fetchNilaiBySiswa(state.selectedSiswaId);
+          if (state.role === 'admin' && state.activeTab === 'nilai') {
+            if (!state.selectedSiswaId && state.siswaList.length > 0) {
+              state.selectedSiswaId = state.siswaList[0].id;
+            }
+            await Promise.all([fetchNilaiBySiswa(state.selectedSiswaId), fetchAllNilaiStats()]);
           }
           render();
         };
@@ -1928,23 +2754,29 @@
       }
 
       // Admin Data Siswa
+      const btnTemplate = document.getElementById('btn-download-template');
+      if (btnTemplate) btnTemplate.onclick = downloadTemplateSiswa;
+
+      const btnImport = document.getElementById('btn-import-siswa');
+      if (btnImport) btnImport.onclick = openImportSiswaModal;
+
       const btnAddSiswa = document.getElementById('btn-add-siswa');
       if (btnAddSiswa) btnAddSiswa.onclick = () => openSiswaFormModal(null);
 
+      // Optimasi Pencarian Siswa (Update tabel langsung tanpa re-render penuh)
       const inputSearch = document.getElementById('input-search-siswa');
       if (inputSearch) {
         inputSearch.oninput = (e) => {
           state.searchSiswa = e.target.value;
-          const wrapper = document.getElementById('siswa-table-wrapper');
-          if (wrapper) {
-            wrapper.innerHTML = renderSiswaTableInner();
+          const container = document.getElementById('siswa-table-container');
+          if (container) {
+            container.innerHTML = renderAdminSiswaTableBody();
             if (window.lucide) lucide.createIcons();
-            bindSiswaTableActions();
+            bindSiswaRowEvents();
           }
         };
       }
-
-      bindSiswaTableActions();
+      bindSiswaRowEvents();
 
       // Admin Input Nilai
       const selectSiswa = document.getElementById('select-siswa-nilai');
@@ -1959,8 +2791,20 @@
       const btnAddMapel = document.getElementById('btn-add-mapel');
       if (btnAddMapel) btnAddMapel.onclick = () => openNilaiFormModal('mapel', null);
 
+      const btnTemplateMapel = document.getElementById('btn-template-mapel');
+      if (btnTemplateMapel) btnTemplateMapel.onclick = downloadTemplateMapel;
+
+      const btnImportMapel = document.getElementById('btn-import-mapel');
+      if (btnImportMapel) btnImportMapel.onclick = openImportMapelModal;
+
       const btnAddTka = document.getElementById('btn-add-tka');
       if (btnAddTka) btnAddTka.onclick = () => openNilaiFormModal('tka', null);
+
+      const btnTemplateTka = document.getElementById('btn-template-tka');
+      if (btnTemplateTka) btnTemplateTka.onclick = downloadTemplateTka;
+
+      const btnImportTka = document.getElementById('btn-import-tka');
+      if (btnImportTka) btnImportTka.onclick = openImportTkaModal;
 
       document.querySelectorAll('[data-edit-mapel]').forEach(btn => {
         btn.onclick = () => {
@@ -1972,6 +2816,7 @@
       document.querySelectorAll('[data-delete-mapel]').forEach(btn => {
         btn.onclick = () => {
           const id = btn.getAttribute('data-delete-mapel');
+          const targetItem = state.nilaiMapel.find(m => m.id === id);
           showConfirmModal('Hapus Nilai Mapel?', 'Nilai mata pelajaran ini akan dihapus.', async () => {
             try {
               if (IS_PREVIEW) {
@@ -1979,7 +2824,10 @@
               } else {
                 await deleteDoc(doc(db, 'nilai_mapel', id));
               }
-              await fetchNilaiBySiswa(state.selectedSiswaId);
+              if (targetItem?.mata_pelajaran) {
+                await syncItemRankings('mapel', targetItem.mata_pelajaran);
+              }
+              await Promise.all([fetchNilaiBySiswa(state.selectedSiswaId), fetchAllNilaiStats()]);
               showToast('Nilai mata pelajaran dihapus');
               render();
             } catch (err) {
@@ -1999,6 +2847,7 @@
       document.querySelectorAll('[data-delete-tka]').forEach(btn => {
         btn.onclick = () => {
           const id = btn.getAttribute('data-delete-tka');
+          const targetItem = state.nilaiTka.find(t => t.id === id);
           showConfirmModal('Hapus Nilai TKA?', 'Nilai hasil TKA ini akan dihapus.', async () => {
             try {
               if (IS_PREVIEW) {
@@ -2006,7 +2855,10 @@
               } else {
                 await deleteDoc(doc(db, 'nilai_tka', id));
               }
-              await fetchNilaiBySiswa(state.selectedSiswaId);
+              if (targetItem?.bidang_tka) {
+                await syncItemRankings('tka', targetItem.bidang_tka);
+              }
+              await Promise.all([fetchNilaiBySiswa(state.selectedSiswaId), fetchAllNilaiStats()]);
               showToast('Nilai TKA dihapus');
               render();
             } catch (err) {
